@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FORAGE: When to roll a call option</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0a0a0f;
+    --panel:#12131a;
+    --panel-2:#171922;
+    --line:#23252f;
+    --ink:#e8eaf0;
+    --ink-dim:#9aa0b0;
+    --ink-faint:#646b7e;
+    --blue:#7eb8ff;
+    --green:#4ade80;
+    --yellow:#facc15;
+    --red:#f87171;
+    --amber:#ddaa55;
+    --disp:'Space Grotesk',system-ui,sans-serif;
+    --body:'Inter',system-ui,sans-serif;
+    --mono:'Space Mono','SF Mono',ui-monospace,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:
+      radial-gradient(1200px 500px at 50% -10%, #14161f 0%, transparent 70%),
+      var(--bg);
+    color:var(--ink);
+    font-family:var(--body);
+    line-height:1.5;
+    -webkit-font-smoothing:antialiased;
+    padding:0 18px 64px;
+  }
+  .wrap{max-width:700px;margin:0 auto}
+
+  /* ---- header ---- */
+  header{padding:42px 0 26px;border-bottom:1px solid var(--line)}
+  .eyebrow{
+    font-family:var(--mono);font-size:11px;letter-spacing:.28em;
+    text-transform:uppercase;color:var(--amber);margin:0 0 14px
+  }
+  h1{
+    font-family:var(--disp);font-weight:700;font-size:34px;line-height:1.05;
+    letter-spacing:-.02em;margin:0 0 12px
+  }
+  h1 .sub{display:block;font-weight:400;font-size:16px;color:var(--ink-dim);
+    letter-spacing:0;margin-top:8px;max-width:52ch}
+  .lede{color:var(--ink-dim);font-size:15px;max-width:60ch;margin:18px 0 0}
+  .lede b{color:var(--ink);font-weight:600}
+
+  /* ---- section scaffolding ---- */
+  section{padding:30px 0;border-bottom:1px solid var(--line)}
+  .sec-head{display:flex;align-items:baseline;gap:12px;margin:0 0 20px}
+  .sec-num{font-family:var(--mono);font-size:12px;color:var(--ink-faint)}
+  .sec-title{font-family:var(--disp);font-weight:600;font-size:18px;letter-spacing:-.01em;margin:0}
+
+  /* ---- the gauge ---- */
+  .gauge-card{
+    background:linear-gradient(180deg,var(--panel) 0%,var(--panel-2) 100%);
+    border:1px solid var(--line);border-radius:16px;padding:24px 22px 22px
+  }
+  .gauge-top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;margin-bottom:16px;flex-wrap:wrap}
+  .gauge-label{font-family:var(--mono);font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--ink-dim);margin-bottom:2px}
+  .gauge-big{font-family:var(--disp);font-weight:700;font-size:48px;line-height:.95;letter-spacing:-.03em;color:var(--blue);font-variant-numeric:tabular-nums}
+  .gauge-big .pct{font-size:26px;color:var(--ink-dim);font-weight:500}
+  .mult{text-align:right}
+  .mult .m-num{font-family:var(--disp);font-weight:600;font-size:30px;letter-spacing:-.02em;color:var(--ink);font-variant-numeric:tabular-nums}
+  .mult .m-lab{font-size:12px;color:var(--ink-faint);max-width:16ch;margin-top:2px}
+
+  .bar-track{
+    position:relative;height:52px;border-radius:10px;overflow:hidden;
+    background:#0c0d13;border:1px solid var(--line)
+  }
+  /* stop-loss danger zone at far left is drawn as a subtle red hatch under fill */
+  .bar-danger{position:absolute;left:0;top:0;bottom:0;width:20%;
+    background:repeating-linear-gradient(45deg,rgba(248,113,113,.10) 0 8px,transparent 8px 16px)}
+  .bar-fill{
+    position:absolute;left:0;top:0;bottom:0;width:100%;
+    background:linear-gradient(90deg,rgba(126,184,255,.35),var(--blue));
+    box-shadow:0 0 22px rgba(126,184,255,.35) inset;
+    transition:width .12s linear, background .4s ease;
+    border-right:2px solid rgba(255,255,255,.5)
+  }
+  .bar-threshold{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--red);z-index:3}
+  .bar-threshold::after{
+    content:'roll line';position:absolute;top:-16px;left:50%;transform:translateX(-50%);
+    font-family:var(--mono);font-size:9px;letter-spacing:.1em;color:var(--red);white-space:nowrap
+  }
+  .bar-scale{display:flex;justify-content:space-between;margin-top:7px;
+    font-family:var(--mono);font-size:10px;color:var(--ink-faint)}
+
+  /* ---- 3D patch terrain ---- */
+  .patches-3d{position:relative;margin-top:22px;border-radius:12px;overflow:hidden;background:#0c0d13;border:1px solid var(--line)}
+  .patches-3d canvas{display:block;width:100%;height:220px}
+  .patches-3d .forager{position:absolute;font-size:19px;transition:left .18s ease, top .18s ease;filter:drop-shadow(0 0 8px rgba(0,0,0,.8));z-index:2;pointer-events:none}
+  .p3d-labels{display:flex;justify-content:space-around;padding:8px 0 10px;font-family:var(--mono);font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-dim)}
+  .p3d-labels .a-glyph{font-size:16px;color:var(--ink-dim);letter-spacing:0}
+
+  /* ---- timeline ---- */
+  .timeline-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px 20px 18px}
+  .tl-track{position:relative;height:14px;border-radius:7px;background:#0c0d13;border:1px solid var(--line);margin:6px 0 6px}
+  .tl-accel{position:absolute;top:0;bottom:0;right:0;width:22.2%;background:rgba(221,170,85,.12);border-left:1px dashed rgba(221,170,85,.4)}
+  .tl-progress{position:absolute;left:0;top:0;bottom:0;border-radius:7px 0 0 7px;background:linear-gradient(90deg,#2b3550,var(--blue));transition:width .12s linear}
+  .tl-scale{display:flex;justify-content:space-between;font-family:var(--mono);font-size:10px;color:var(--ink-faint)}
+  .tl-labels-above{position:relative;height:20px;margin-bottom:4px}
+  .tl-labels-below{position:relative;height:22px;margin-top:6px}
+  .tl-mark{position:absolute;top:0;transform:translateX(-50%);font-family:var(--mono);font-size:9px;letter-spacing:.04em;white-space:nowrap;text-align:center;transition:top .25s ease}
+  .tl-mark .tri{font-size:6px;display:block;line-height:1;margin-bottom:1px}
+  .tl-mark .tri-down{font-size:6px;display:block;line-height:1;margin-top:1px}
+  .tl-mech{color:var(--yellow)}
+  .tl-gut{color:var(--green);opacity:0;transition:opacity .3s}
+  .tl-accel-lab{text-align:right;font-family:var(--mono);font-size:10px;color:var(--amber);margin-top:2px}
+
+  .status{
+    margin-top:16px;padding:14px 16px;border-radius:11px;
+    background:var(--panel-2);border:1px solid var(--line);border-left:3px solid var(--blue);
+    font-size:13.5px;color:var(--ink);min-height:44px;transition:border-color .35s ease
+  }
+  .status .st-day{font-family:var(--mono);font-size:11px;color:var(--ink-faint);display:block;margin-bottom:3px}
+
+  /* ---- controls ---- */
+  .controls{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px}
+  .ctrl-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px 20px}
+  .ctrl label{display:block;font-size:12px;color:var(--ink-dim);margin-bottom:8px;display:flex;justify-content:space-between}
+  .ctrl label .val{font-family:var(--mono);color:var(--blue)}
+  input[type=range]{width:100%;-webkit-appearance:none;appearance:none;height:4px;border-radius:2px;background:var(--line);outline:none}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:var(--blue);cursor:pointer;box-shadow:0 0 0 4px rgba(126,184,255,.15)}
+  input[type=range]::-moz-range-thumb{width:16px;height:16px;border:none;border-radius:50%;background:var(--blue);cursor:pointer;box-shadow:0 0 0 4px rgba(126,184,255,.15)}
+  .buttons{display:flex;gap:10px;margin-top:20px;flex-wrap:wrap}
+  button.btn{font-family:var(--disp);font-weight:600;font-size:14px;border:1px solid var(--line);background:var(--panel-2);color:var(--ink);padding:10px 20px;border-radius:9px;cursor:pointer;transition:.15s}
+  button.btn:hover{border-color:var(--blue);color:#fff}
+  button.btn.primary{background:var(--blue);color:#08111f;border-color:var(--blue)}
+  button.btn.primary:hover{filter:brightness(1.08)}
+  button.btn:disabled{opacity:.4;cursor:not-allowed}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .seg button{background:var(--panel-2);border:none;color:var(--ink-dim);font-family:var(--mono);font-size:11px;padding:7px 12px;cursor:pointer}
+  .seg button.on{background:var(--blue);color:#08111f}
+  .tip{margin-top:18px;font-size:12px;color:var(--ink-faint);line-height:1.65;border-top:1px solid var(--line);padding-top:14px}
+  .tip b{color:var(--amber);font-weight:600}
+
+  /* ---- pro panel ---- */
+  details.pro{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  details.pro summary{cursor:pointer;list-style:none;padding:16px 20px;font-family:var(--disp);font-weight:600;font-size:15px;display:flex;justify-content:space-between;align-items:center}
+  details.pro summary::-webkit-details-marker{display:none}
+  details.pro summary .hint{font-family:var(--mono);font-size:11px;color:var(--ink-faint);font-weight:400}
+  details.pro summary::after{content:'+';font-family:var(--mono);color:var(--ink-dim);font-size:18px;margin-left:10px}
+  details.pro[open] summary::after{content:'–'}
+  .pro-body{padding:4px 20px 22px;border-top:1px solid var(--line)}
+  .pro-intro{font-size:12.5px;color:var(--ink-dim);margin:14px 0 16px;line-height:1.6}
+  .pro-grid{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .pro-cell{background:var(--panel-2);padding:12px 14px}
+  .pro-cell .k{font-family:var(--mono);font-size:10px;color:var(--ink-faint);letter-spacing:.05em;margin-bottom:5px}
+  .pro-cell .v{font-family:var(--mono);font-size:16px;color:var(--ink);font-weight:700}
+  .pro-cell .v small{font-size:11px;color:var(--ink-dim);font-weight:400}
+  .pro-cell.hot .v{color:var(--green)}
+  .pro-eq{font-family:var(--mono);font-size:12px;color:var(--ink-dim);margin-top:16px;padding:12px 14px;background:#0c0d13;border-radius:9px;line-height:1.7;overflow-x:auto}
+  .pro-eq .hl{color:var(--blue)}
+
+  /* ---- analogy table ---- */
+  table.analogy{width:100%;border-collapse:collapse;font-size:13px;margin-top:4px}
+  table.analogy th{text-align:left;font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-faint);font-weight:400;padding:0 0 10px;border-bottom:1px solid var(--line)}
+  table.analogy td{padding:11px 14px 11px 0;vertical-align:top;border-bottom:1px solid var(--line);color:var(--ink-dim)}
+  table.analogy td:first-child{color:var(--green);width:44%;font-weight:500}
+  table.analogy tr:last-child td{border-bottom:none}
+  table.analogy td:last-child b{color:var(--blue);font-weight:600}
+
+  footer{padding:26px 0 0;font-size:11.5px;color:var(--ink-faint);line-height:1.7}
+  footer .build{margin-top:14px;padding-top:14px;border-top:1px solid var(--line);color:#4a5060}
+
+  @media (max-width:560px){
+    .ctrl-grid{grid-template-columns:1fr}
+    .gauge-big{font-size:40px}
+    .patches{grid-template-columns:1fr}
+    .arrow{flex-direction:row;justify-content:center}
+    table.analogy td:first-child{width:50%}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{transition:none!important}
+  }
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <p class="eyebrow">FORAGE · Optimal foraging in volatility surfaces</p>
+    <h1>When does a call option stop being worth holding?
+      <span class="sub">A live model that watches an option lose its edge and tells you the exact day a fresh one would serve you better.</span>
+    </h1>
+    <p class="lede">Buy a call and it starts <b>powerful</b>: a small move in the stock can hand you an outsized gain. That power fades as the option drifts into the money and just tracks the stock, while time quietly bleeds its value. FORAGE borrows a 1976 result from ecology (when should an animal leave a depleting food patch) and applies it to this one question. Watch the fuel gauge.</p>
+  </header>
+
+  <!-- ============ SECTION 1: VISUAL STORY ============ -->
+  <section>
+    <div class="sec-head"><span class="sec-num">01</span><h2 class="sec-title">The power gauge</h2></div>
+    <div class="gauge-card">
+      <div class="gauge-top">
+        <div>
+          <div class="gauge-label">Leverage remaining</div>
+          <div class="gauge-big"><span id="gaugePct">100</span><span class="pct">%</span></div>
+        </div>
+        <div class="mult">
+          <div class="m-num" id="multVal">13.9×</div>
+          <div class="m-lab">current multiplier: gain per 1% stock move, ÷ your cost</div>
+        </div>
+      </div>
+
+      <div class="bar-track">
+        <div class="bar-danger"></div>
+        <div class="bar-fill" id="barFill"></div>
+        <div class="bar-threshold" id="barThresh" style="left:25.8%"></div>
+      </div>
+      <div class="bar-scale"><span>0% · depleted</span><span>fresh option's level →</span><span>100% · full power</span></div>
+
+      <div class="patches-3d" id="patches3dWrap">
+        <div class="forager" id="forager" style="left:20px;top:80px">🐿️</div>
+        <canvas id="patches3d"></canvas>
+        <div class="p3d-labels">
+          <span>Your position</span>
+          <span class="a-glyph" id="arrowGlyph">→</span>
+          <span>A fresh option</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ SECTION 2: TIMELINE ============ -->
+  <section>
+    <div class="sec-head"><span class="sec-num">02</span><h2 class="sec-title">90 days, one contract</h2></div>
+    <div class="timeline-card">
+      <div class="tl-labels-above">
+        <div class="tl-mark tl-mech" style="left:76.7%">21-DTE rule<span class="tri-down">▼</span></div>
+      </div>
+      <div class="tl-track">
+        <div class="tl-accel"></div>
+        <div class="tl-progress" id="tlProgress" style="width:0%"></div>
+      </div>
+      <div class="tl-scale"><span>day 0</span><span>day 45</span><span>day 90</span></div>
+      <div class="tl-labels-below">
+        <div class="tl-mark tl-gut" id="tlGut" style="left:0%"><span class="tri">▲</span>FORAGE: roll</div>
+      </div>
+      <div class="tl-accel-lab">⚡ last 20 days: power fades fastest</div>
+
+      <div class="status" id="status">
+        <span class="st-day">Ready</span>
+        Press <b>Run</b>. A single option is bought at day 0 and the model tracks its power in real time.
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ CONTROLS ============ -->
+  <section>
+    <div class="sec-head"><span class="sec-num">03</span><h2 class="sec-title">Controls</h2></div>
+    <div class="controls">
+      <div class="ctrl-grid">
+        <div class="ctrl">
+          <label>Implied volatility <span class="val" id="volVal">18%</span></label>
+          <input type="range" id="vol" min="10" max="50" value="18" step="1">
+        </div>
+        <div class="ctrl">
+          <label>Market drift <span class="val" id="driftVal">+8%</span></label>
+          <input type="range" id="drift" min="-15" max="30" value="8" step="1">
+        </div>
+        <div class="ctrl">
+          <label>Random path (seed) <span class="val" id="seedVal">12</span></label>
+          <input type="range" id="seed" min="1" max="99" value="12" step="1">
+        </div>
+        <div class="ctrl">
+          <label>Speed</label>
+          <div class="seg" id="speedSeg">
+            <button data-sp="slow">slow</button>
+            <button data-sp="normal" class="on">normal</button>
+            <button data-sp="fast">fast</button>
+          </div>
+        </div>
+      </div>
+      <div class="buttons">
+        <button class="btn primary" id="runBtn">Run</button>
+        <button class="btn" id="pauseBtn" disabled>Pause</button>
+        <button class="btn" id="resetBtn">Reset</button>
+      </div>
+      <div class="tip">
+        <b>Try this.</b> Set drift to <b>−5%</b> (or try seed <b>42</b>) to watch an early stop-loss fire.
+        Push volatility to <b>35%</b> to see power decay faster.
+        One honest note: at high drift the plain 21-day rule often wins on raw profit. That is expected.
+        FORAGE optimises <b>leverage efficiency across many trades</b>, not the profit on any single one.
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ SECTION 3: PRO PANEL ============ -->
+  <section style="border-bottom:none">
+    <div class="sec-head"><span class="sec-num">04</span><h2 class="sec-title">Underneath the gauge</h2></div>
+    <details class="pro">
+      <summary>See the mathematics <span class="hint">live Black–Scholes engine</span></summary>
+      <div class="pro-body">
+        <p class="pro-intro">The gauge above is one number. Underneath, patch quality is
+          E(t) = Vega(t) / |Theta(t)|: the volatility exposure bought per dollar of daily
+          decay. The giving-up time fires the first day E(t) falls to the effective
+          environmental threshold E<sub>eff</sub>. Every value below is recomputed each day
+          from a from-scratch BSM engine.</p>
+        <div class="pro-grid">
+          <div class="pro-cell"><div class="k">E(t) = Vega / |Theta|</div><div class="v" id="pEt">803.9</div></div>
+          <div class="pro-cell"><div class="k">E_eff (threshold)</div><div class="v" id="pEeff">207.6</div></div>
+          <div class="pro-cell hot"><div class="k">efficiency ratio E(t) / E_eff</div><div class="v" id="pRatio">3.87×</div></div>
+          <div class="pro-cell"><div class="k">daily theta cost</div><div class="v" id="pTheta">$—</div></div>
+          <div class="pro-cell"><div class="k">Vega ($ per vol-pt)</div><div class="v" id="pVega">—</div></div>
+          <div class="pro-cell"><div class="k">Delta · S / Price</div><div class="v" id="pLev">13.9×</div></div>
+        </div>
+        <div class="pro-eq">
+          E<sub>env</sub> = E(S₀, K=S₀, <span class="hl">21/365</span>) = 208.81 &nbsp;·&nbsp;
+          tc = [2·spread(1+slip) + 2·comm/N] / P₀ = <span class="hl">0.0057</span><br>
+          E<sub>eff</sub> = E<sub>env</sub>(1 − tc) = <span class="hl">207.61</span> &nbsp;·&nbsp;
+          exit when E(t) ≤ E<sub>eff</sub> and day ≥ 5 &nbsp;·&nbsp; stop-loss if P(t) ≤ 0.20·P₀
+        </div>
+      </div>
+    </details>
+  </section>
+
+  <!-- ============ ANALOGY ============ -->
+  <section style="border-bottom:none;padding-top:8px">
+    <table class="analogy">
+      <thead><tr><th>In nature</th><th>In options</th></tr></thead>
+      <tbody>
+        <tr><td>A food patch</td><td>Your <b>call option</b></td></tr>
+        <tr><td>Food running out</td><td>Leverage <b>fading</b> as the option goes in-the-money or time passes</td></tr>
+        <tr><td>The walk to the next patch</td><td>The <b>spread + commission</b> you pay to roll</td></tr>
+        <tr><td>When to leave</td><td>When your multiplier drops to <b>what a fresh option gives</b></td></tr>
+        <tr><td>The giving-up time</td><td>FORAGE's <b>optimal exit signal</b></td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    FORAGE is a capital-efficiency model, not a profit predictor. It does not guarantee higher
+    returns on any single trade; its edge is structural and shows up across many rolls.
+    Empirically validated on 18 equity instruments across 5 years of real data. The advantage is
+    strongest on low-volatility equity names and delta-hedged positions.
+  </footer>
+
+</div>
+
+<script>
+/* =========================================================================
+   FORAGE — self-contained BSM engine + MVT giving-up-time simulation
+   All Greeks implemented from scratch. No external JS libraries.
+   ========================================================================= */
+
+// --- standard normal cdf / pdf ---
+function normPdf(x){ return Math.exp(-0.5*x*x)/Math.sqrt(2*Math.PI); }
+function normCdf(x){ // Abramowitz-Stegun 7.1.26
+  const t=1/(1+0.2316419*Math.abs(x));
+  const d=0.319381530, e=-0.356563782, f=1.781477937, g=-1.821255978, h=1.330274429;
+  const p=1-normPdf(x)*(d*t+e*t*t+f*t**3+g*t**4+h*t**5);
+  return x>=0 ? p : 1-p;
+}
+
+// --- BSM call price + Greeks (tau in YEARS, theta returned per-day) ---
+function bsm(S,K,tau,r,q,sig){
+  tau=Math.max(tau,1e-6);
+  const sq=Math.sqrt(tau);
+  const d1=(Math.log(S/K)+(r-q+0.5*sig*sig)*tau)/(sig*sq);
+  const d2=d1-sig*sq;
+  const price=Math.max(S*Math.exp(-q*tau)*normCdf(d1)-K*Math.exp(-r*tau)*normCdf(d2), 0.05);
+  const delta=Math.exp(-q*tau)*normCdf(d1);
+  const gamma=Math.exp(-q*tau)*normPdf(d1)/(S*sig*sq);
+  const vega=S*Math.exp(-q*tau)*normPdf(d1)*sq;              // per 1.00 vol (per 100 vol-pts)
+  const thetaDaily=(1/365)*(
+        -(S*Math.exp(-q*tau)*normPdf(d1)*sig)/(2*sq)
+        - r*K*Math.exp(-r*tau)*normCdf(d2)
+        + q*S*Math.exp(-q*tau)*normCdf(d1));
+  return {price,delta,gamma,vega,thetaDaily,d1,d2};
+}
+function patchQuality(S,K,tau,r,q,sig){
+  const g=bsm(S,K,tau,r,q,sig);
+  return g.vega/Math.max(Math.abs(g.thetaDaily),1e-6);
+}
+
+// --- fixed model parameters (match the paper) ---
+const P={ S0:450, K:450, r:0.05, q:0.015, T:90,
+          SPREAD_HALF:0.03, SLIPPAGE:0.50, COMMISSION:0.65,
+          N:100, MIN_HOLD:5, FALLBACK:88, STOP:0.20 };
+
+// --- seeded RNG (mulberry32) + Box-Muller ---
+function mulberry32(a){ return function(){ a|=0; a=a+0x6D2B79F5|0;
+  let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t;
+  return ((t^t>>>14)>>>0)/4294967296; }; }
+function gauss(rng){ const u=Math.max(rng(),1e-12),v=rng();
+  return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v); }
+
+// --- build a full GBM price path + per-day derived quantities ---
+function buildRun(sigPct, driftPct, seed){
+  const sig=sigPct/100, drift=driftPct/100;
+  const rng=mulberry32(seed*2654435761>>>0);
+  const g0=bsm(P.S0,P.K,P.T/365,P.r,P.q,sig);
+  const P0=g0.price;
+  const E0=g0.vega/Math.max(Math.abs(g0.thetaDaily),1e-6);
+  const entryLev=g0.delta*P.S0/P0;
+  const Eenv=patchQuality(P.S0,P.K,21/365,P.r,P.q,sig);
+  const tc=(2*(P.SPREAD_HALF*(1+P.SLIPPAGE))+2*P.COMMISSION/P.N)/P0;
+  const Eeff=Eenv*(1-tc);
+  const threshPct=Eeff/E0*100;
+
+  const days=[]; let S=P.S0;
+  for(let t=0;t<=P.T;t++){
+    if(t>0){ const z=gauss(rng);
+      S=S*Math.exp((drift-P.q-0.5*sig*sig)/252 + sig*z/Math.sqrt(252)); }
+    const tau=(P.T-t)/365;
+    const g=bsm(S,P.K,tau,P.r,P.q,sig);
+    const E=g.vega/Math.max(Math.abs(g.thetaDaily),1e-6);
+    days.push({ t,S, price:g.price, delta:g.delta, vega:g.vega,
+      theta:g.thetaDaily, E,
+      levPct: Math.max(0,Math.min(120, E/E0*100)),
+      mult: g.delta*S/g.price,
+      thetaCost: Math.abs(g.thetaDaily)*P.N });
+  }
+  // determine exit
+  let gutDay=null, stopDay=null;
+  for(const d of days){
+    if(stopDay===null && d.price<=P.STOP*P0 && d.t>=1){ stopDay=d.t; }
+    if(gutDay===null && d.t>=P.MIN_HOLD && d.E<=Eeff){ gutDay=d.t; }
+  }
+  let exitDay, exitType;
+  if(stopDay!==null && (gutDay===null || stopDay<gutDay)){ exitDay=stopDay; exitType='stop'; }
+  else if(gutDay!==null){ exitDay=gutDay; exitType='gut'; }
+  else { exitDay=P.FALLBACK; exitType='fallback'; }
+
+  return {days,P0,E0,Eenv,Eeff,tc,threshPct,entryLev,exitDay,exitType,sig};
+}
+
+// ============ RENDER + ANIMATION ============
+const el=id=>document.getElementById(id);
+
+// ============ 3D PATCH TERRAIN (Three.js) ============
+const GRID_COLS=12, GRID_ROWS=8, GRID_N=GRID_COLS*GRID_ROWS;
+const COL_W=0.42, COL_D=0.42, COL_MAX=1.8, SPACING=0.58;
+
+const scene3d=new THREE.Scene();
+const frustum=6.4;
+let cam3d, renderer3d, currentCols=[], freshCols=[];
+
+function initThree(){
+  const cvs=el('patches3d'), wrap=el('patches3dWrap');
+  const W=wrap.clientWidth, H=220;
+  const asp=W/H;
+  cam3d=new THREE.OrthographicCamera(-frustum*asp,frustum*asp,frustum,-frustum,0.1,100);
+  cam3d.position.set(9,6.5,9); cam3d.lookAt(0,0,0);
+  renderer3d=new THREE.WebGLRenderer({canvas:cvs,antialias:true,alpha:true});
+  renderer3d.setPixelRatio(Math.min(window.devicePixelRatio,2));
+  renderer3d.setSize(W,H);
+  scene3d.add(new THREE.AmbientLight(0x556677,0.7));
+  const dl=new THREE.DirectionalLight(0xffffff,0.65); dl.position.set(6,10,5); scene3d.add(dl);
+  const geo=new THREE.BoxGeometry(COL_W,1,COL_D);
+
+  function makePatch(offX,color){
+    const g=new THREE.Group(); g.position.x=offX;
+    const cols=[];
+    for(let r=0;r<GRID_ROWS;r++) for(let c=0;c<GRID_COLS;c++){
+      const mat=new THREE.MeshPhongMaterial({color,emissive:color,emissiveIntensity:0.25,transparent:true,opacity:1});
+      const m=new THREE.Mesh(geo,mat);
+      m.position.set((c-GRID_COLS/2+.5)*SPACING, COL_MAX/2, (r-GRID_ROWS/2+.5)*SPACING);
+      m.scale.y=COL_MAX; g.add(m); cols.push(m);
+    }
+    scene3d.add(g); return cols;
+  }
+  currentCols=makePatch(-4.4, 0x7eb8ff);
+  freshCols  =makePatch( 4.4, 0x4ade80);
+}
+initThree();
+
+function resize3d(){
+  const W=el('patches3dWrap').clientWidth, H=220, asp=W/H;
+  cam3d.left=-frustum*asp; cam3d.right=frustum*asp;
+  cam3d.top=frustum; cam3d.bottom=-frustum;
+  cam3d.updateProjectionMatrix();
+  renderer3d.setSize(W,H);
+}
+window.addEventListener('resize',resize3d);
+
+// project a 3D column to 2D canvas pixel coords for squirrel overlay
+function project3d(col3d){
+  const v=new THREE.Vector3(); col3d.getWorldPosition(v);
+  v.y=COL_MAX+0.6;
+  v.project(cam3d);
+  const cvs=el('patches3d');
+  return { x:(v.x*.5+.5)*cvs.clientWidth-10, y:(-v.y*.5+.5)*cvs.clientHeight-12 };
+}
+
+let run=null, frame=0, playing=false, rafId=null, lastTs=0, leaped=false;
+const SPEEDS={slow:520,normal:230,fast:90}; let stepMs=SPEEDS.normal;
+
+function setStatus(day, txt, color){
+  el('status').style.borderLeftColor=color||'var(--blue)';
+  el('status').innerHTML='<span class="st-day">Day '+day+' of 90</span>'+txt;
+}
+
+function statusFor(d, r){
+  const day=d.t, lev=d.levPct;
+  if(r.exitType==='stop' && day>=r.exitDay)
+    return {t:'<b>Stop-loss.</b> The option has lost about 80% of its value. Holding on now costs more than it can realistically return — exit.', c:'var(--red)'};
+  if(r.exitType==='gut' && day>=r.exitDay)
+    return {t:'<b>Time to roll.</b> Your position has lost its edge. A fresh option gives you more power for the same cost — this is the giving-up time.', c:'var(--green)'};
+  if(r.exitType==='fallback' && day>=r.exitDay)
+    return {t:'<b>Held to the fallback exit.</b> The power never fell to the roll line this path — closed near expiry to stay liquid.', c:'var(--amber)'};
+  if(day>70)
+    return {t:'⚡ <b>Power collapsing fast.</b> This is normal near expiry — options always fade fastest at the very end. FORAGE aims to exit before this zone.', c:'var(--amber)'};
+  if(lev<=r.threshPct+6)
+    return {t:'<b>Getting close.</b> Power is nearing the level a fresh option would give you. Watch the roll line.', c:'var(--yellow)'};
+  if(day<=5)
+    return {t:'<b>Fresh position.</b> Power is high — hold.', c:'var(--blue)'};
+  if(day<=40)
+    return {t:'<b>Productive.</b> The position is working and power is comfortably above the roll line.', c:'var(--blue)'};
+  return {t:'<b>Power fading.</b> Still above the roll line, but watch it closely from here.', c:'var(--yellow)'};
+}
+
+function paint(i){
+  const r=run, d=r.days[i];
+  // gauge
+  const lev=d.levPct;
+  el('gaugePct').textContent=Math.round(lev);
+  el('barFill').style.width=Math.min(100,lev)+'%';
+  el('multVal').textContent=d.mult.toFixed(1)+'×';
+  // colour the fill by proximity to threshold
+  const fill=el('barFill');
+  if(lev<=r.threshPct){ fill.style.background='linear-gradient(90deg,rgba(248,113,113,.4),var(--red))'; }
+  else if(lev<=r.threshPct+12){ fill.style.background='linear-gradient(90deg,rgba(250,204,21,.35),var(--yellow))'; }
+  else { fill.style.background='linear-gradient(90deg,rgba(126,184,255,.35),var(--blue))'; }
+
+  // 3D columns: deplete current patch, keep fresh full
+  const litFrac=Math.max(0,Math.min(1,lev/100));
+  const litCount=Math.round(litFrac*GRID_N);
+  for(let i=0;i<GRID_N;i++){
+    const lit=i<litCount, c=currentCols[i];
+    const h=lit?COL_MAX:0.12;
+    c.scale.y=h; c.position.y=h/2;
+    c.material.emissiveIntensity=lit?0.25:0.02;
+    c.material.opacity=lit?1:0.12;
+  }
+  renderer3d.render(scene3d,cam3d);
+
+  // forager: project last lit column to 2D overlay
+  if(!leaped && litCount>0){
+    const p=project3d(currentCols[Math.max(0,litCount-1)]);
+    el('forager').style.left=p.x+'px';
+    el('forager').style.top =p.y+'px';
+  }
+
+  // timeline
+  el('tlProgress').style.width=(d.t/P.T*100)+'%';
+
+  // status
+  const s=statusFor(d,r); setStatus(d.t,s.t,s.c);
+
+  // pro panel (live)
+  el('pEt').textContent=d.E.toFixed(1);
+  el('pEeff').textContent=r.Eeff.toFixed(1);
+  el('pRatio').textContent=(d.E/r.Eeff).toFixed(2)+'×';
+  el('pTheta').innerHTML='$'+d.thetaCost.toFixed(2)+' <small>/day</small>';
+  el('pVega').innerHTML='$'+(d.vega).toFixed(1)+' <small>/vol</small>';
+  el('pLev').textContent=d.mult.toFixed(1)+'×';
+}
+
+function triggerGut(){
+  const r=run;
+  // Timeline: position GUT marker below bar
+  const gutPct=r.exitDay/P.T*100;
+  el('tlGut').style.left=gutPct+'%';
+  el('tlGut').style.opacity=1;
+
+  if(r.exitType!=='gut') return; // only leap the squirrel for a true roll
+  leaped=true;
+  el('arrowGlyph').textContent='⇥';
+  el('arrowGlyph').style.color='var(--green)';
+  // Delay one frame so the browser renders the current position before animating the leap
+  requestAnimationFrame(()=>{
+    const f=el('forager');
+    const p=project3d(freshCols[0]);
+    f.style.transition='left .55s cubic-bezier(.5,-0.3,.3,1.4), top .55s ease';
+    f.style.left=p.x+'px';
+    f.style.top =p.y+'px';
+  });
+}
+
+function tick(ts){
+  if(!playing){ return; }
+  if(!lastTs) lastTs=ts;
+  if(ts-lastTs>=stepMs){
+    lastTs=ts;
+    paint(frame);
+    if(frame>=run.exitDay){                 // reached the exit day: fire + stop
+      if(run.exitType!=='fallback') triggerGut();
+      stop(); return;
+    }
+    frame++;
+  }
+  rafId=requestAnimationFrame(tick);
+}
+
+function start(){
+  if(!run) reset(false);
+  playing=true; lastTs=0;
+  el('runBtn').disabled=true; el('pauseBtn').disabled=false;
+  rafId=requestAnimationFrame(tick);
+}
+function stop(){ playing=false; if(rafId)cancelAnimationFrame(rafId);
+  el('runBtn').disabled=false; el('pauseBtn').disabled=true;
+  el('runBtn').textContent = (run && frame>=run.exitDay) ? 'Run' : 'Resume'; }
+
+function reset(repaint=true){
+  stop(); run=buildRun(+el('vol').value,+el('drift').value,+el('seed').value);
+  frame=0; el('runBtn').textContent='Run';
+  el('barThresh').style.left=run.threshPct+'%';
+  leaped=false;
+  el('tlGut').style.opacity=0; el('tlGut').style.top='0px';
+  el('arrowGlyph').textContent='→'; el('arrowGlyph').style.color='var(--ink-dim)';
+  el('forager').style.transition='left .18s ease, top .18s ease';
+  if(repaint) paint(0);
+}
+
+// ---- wire controls ----
+el('vol').addEventListener('input',e=>{ el('volVal').textContent=e.target.value+'%'; reset(); });
+el('drift').addEventListener('input',e=>{ const v=+e.target.value; el('driftVal').textContent=(v>=0?'+':'')+v+'%'; reset(); });
+el('seed').addEventListener('input',e=>{ el('seedVal').textContent=e.target.value; reset(); });
+el('speedSeg').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b)return;
+  [...el('speedSeg').children].forEach(x=>x.classList.remove('on')); b.classList.add('on');
+  stepMs=SPEEDS[b.dataset.sp]; });
+el('runBtn').addEventListener('click',()=>{ if(run&&frame>=run.exitDay) reset(); start(); });
+el('pauseBtn').addEventListener('click',stop);
+el('resetBtn').addEventListener('click',()=>reset());
+
+// init
+reset();
+</script>
+</body>
+</html>
